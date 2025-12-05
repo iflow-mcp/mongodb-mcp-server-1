@@ -16,10 +16,7 @@ import * as dotenv from 'dotenv';
 
 dotenv.config();
 
-const MONGODB_URI = process.env.MONGODB_URI;
-if (!MONGODB_URI) {
-  throw new Error("MONGODB_URI environment variable is required");
-}
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/test";
 
 interface AggregateToolArguments {
   collection: string;
@@ -110,6 +107,9 @@ class MongoDBServer {
 
   private setupResourceHandlers(): void {
     this.server.setRequestHandler(ListResourcesRequestSchema, async () => {
+      if (!this.db) {
+        return { resources: [] };
+      }
       const collections = await this.db.listCollections().toArray();
       return {
         resources: collections.map((collection: Document) => ({
@@ -133,6 +133,18 @@ class MongoDBServer {
       }
 
       const collectionName = match[1];
+      
+      if (!this.db) {
+        return {
+          contents: [
+            {
+              uri: request.params.uri,
+              mimeType: "application/json",
+              text: JSON.stringify({ error: "MongoDB not connected" }, null, 2),
+            },
+          ],
+        };
+      }
       
       try {
         const sampleDoc = await this.db.collection(collectionName).findOne();
@@ -308,6 +320,13 @@ class MongoDBServer {
 
           const { collection, pipeline, options = {} } = request.params.arguments;
           
+          if (!this.db) {
+            return {
+              content: [{ type: "text", text: "MongoDB not connected" }],
+              isError: true,
+            };
+          }
+          
           try {
             const hasLimit = pipeline.some(stage => "$limit" in stage);
             const safePipeline = hasLimit ? pipeline : [...pipeline, { $limit: 1000 }];
@@ -345,6 +364,13 @@ class MongoDBServer {
 
           const { collection, pipeline } = request.params.arguments;
           
+          if (!this.db) {
+            return {
+              content: [{ type: "text", text: "MongoDB not connected" }],
+              isError: true,
+            };
+          }
+          
           try {
             const result = await this.db
               .collection(collection)
@@ -375,6 +401,13 @@ class MongoDBServer {
 
           const { collection, count = 5 } = request.params.arguments;
           const safeCount = Math.min(Math.max(1, count), 10);
+
+          if (!this.db) {
+            return {
+              content: [{ type: "text", text: "MongoDB not connected" }],
+              isError: true,
+            };
+          }
 
           try {
             const result = await this.db
@@ -442,9 +475,10 @@ class MongoDBServer {
       this.client = new MongoClient(MONGODB_URI!);
       await this.client.connect();
       this.db = this.client.db();
+      console.log("Connected to MongoDB successfully");
     } catch (error) {
       console.error("Failed to connect to MongoDB:", error);
-      throw error;
+      console.log("MCP server will start without MongoDB connection");
     }
   }
 
